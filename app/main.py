@@ -5,14 +5,17 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.data.mt5_connector import MT5Connector
 from app.market_engine.structure import MarketStructureEngine
+from app.liquidity_engine.liquidity import LiquidityEngine
 
 
-VERSION = "11.0.2"
+VERSION = "11.0.3"
 
 app = FastAPI(
     title="Forex Trading Pro API",
     version=VERSION,
-    description="Read-only live MT5 market and structure analysis API",
+    description=(
+        "Read-only live MT5 market, structure and liquidity analysis API"
+    ),
 )
 
 app.add_middleware(
@@ -25,6 +28,7 @@ app.add_middleware(
 
 connector = MT5Connector()
 structure_engine = MarketStructureEngine()
+liquidity_engine = LiquidityEngine()
 
 ALLOWED_TIMEFRAMES = [
     "M1",
@@ -86,6 +90,7 @@ def root() -> dict:
             "MT5 Live Core",
             "Multi-Timeframe Market Data",
             "Market Structure Engine",
+            "Liquidity Engine",
         ],
     }
 
@@ -140,7 +145,7 @@ def gold() -> dict:
 
 
 # ------------------------------------------------------------
-# FIXED ROUTES MUST STAY ABOVE /api/gold/{timeframe}
+# FIXED ROUTES MUST COME BEFORE DYNAMIC ROUTES
 # ------------------------------------------------------------
 
 @app.get("/api/gold/all-timeframes")
@@ -232,6 +237,45 @@ def structure_all_timeframes(
     }
 
 
+@app.get("/api/analysis/liquidity/all")
+def liquidity_all_timeframes(
+    count: int = 300,
+) -> dict:
+    symbol = get_gold_symbol()
+
+    count = max(
+        50,
+        min(count, 1000),
+    )
+
+    frames = connector.get_all_timeframes(
+        symbol=symbol,
+        count=count,
+    )
+
+    results = {}
+
+    for timeframe, candles in frames.items():
+
+        if candles.empty:
+            results[timeframe] = {
+                "status": "no_data",
+            }
+            continue
+
+        results[timeframe] = (
+            liquidity_engine.analyze(
+                candles
+            )
+        )
+
+    return {
+        "symbol": symbol,
+        "version": VERSION,
+        "timeframes": results,
+    }
+
+
 @app.get("/api/analysis/structure/{timeframe}")
 def structure_timeframe(
     timeframe: str,
@@ -261,6 +305,46 @@ def structure_timeframe(
         )
 
     result = structure_engine.analyze(
+        candles
+    )
+
+    return {
+        "symbol": symbol,
+        "timeframe": timeframe,
+        "version": VERSION,
+        "analysis": result,
+    }
+
+
+@app.get("/api/analysis/liquidity/{timeframe}")
+def liquidity_timeframe(
+    timeframe: str,
+    count: int = 300,
+) -> dict:
+    symbol = get_gold_symbol()
+
+    timeframe = validate_timeframe(
+        timeframe
+    )
+
+    count = max(
+        50,
+        min(count, 1000),
+    )
+
+    candles = connector.get_candles(
+        symbol=symbol,
+        timeframe=timeframe,
+        count=count,
+    )
+
+    if candles.empty:
+        raise HTTPException(
+            status_code=503,
+            detail="No candle data available",
+        )
+
+    result = liquidity_engine.analyze(
         candles
     )
 
