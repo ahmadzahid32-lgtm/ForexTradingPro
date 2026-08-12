@@ -6,15 +6,17 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.data.mt5_connector import MT5Connector
 from app.market_engine.structure import MarketStructureEngine
 from app.liquidity_engine.liquidity import LiquidityEngine
+from app.institutional_engine.price_location import InstitutionalPriceEngine
 
 
-VERSION = "11.0.3"
+VERSION = "11.0.4"
 
 app = FastAPI(
     title="Forex Trading Pro API",
     version=VERSION,
     description=(
-        "Read-only live MT5 market, structure and liquidity analysis API"
+        "Read-only live MT5 market, structure, liquidity "
+        "and institutional price-location analysis API"
     ),
 )
 
@@ -29,6 +31,7 @@ app.add_middleware(
 connector = MT5Connector()
 structure_engine = MarketStructureEngine()
 liquidity_engine = LiquidityEngine()
+institutional_engine = InstitutionalPriceEngine()
 
 ALLOWED_TIMEFRAMES = [
     "M1",
@@ -91,6 +94,7 @@ def root() -> dict:
             "Multi-Timeframe Market Data",
             "Market Structure Engine",
             "Liquidity Engine",
+            "Institutional Price-Location Engine",
         ],
     }
 
@@ -144,9 +148,9 @@ def gold() -> dict:
     return tick
 
 
-# ------------------------------------------------------------
-# FIXED ROUTES MUST COME BEFORE DYNAMIC ROUTES
-# ------------------------------------------------------------
+# ============================================================
+# FIXED ROUTES
+# ============================================================
 
 @app.get("/api/gold/all-timeframes")
 def gold_all_timeframes(
@@ -198,6 +202,10 @@ def gold_all_timeframes(
     }
 
 
+# ============================================================
+# STRUCTURE
+# ============================================================
+
 @app.get("/api/analysis/structure/all")
 def structure_all_timeframes(
     count: int = 300,
@@ -237,6 +245,10 @@ def structure_all_timeframes(
     }
 
 
+# ============================================================
+# LIQUIDITY
+# ============================================================
+
 @app.get("/api/analysis/liquidity/all")
 def liquidity_all_timeframes(
     count: int = 300,
@@ -275,6 +287,53 @@ def liquidity_all_timeframes(
         "timeframes": results,
     }
 
+
+# ============================================================
+# INSTITUTIONAL
+# ============================================================
+
+@app.get("/api/analysis/institutional/all")
+def institutional_all_timeframes(
+    count: int = 400,
+) -> dict:
+    symbol = get_gold_symbol()
+
+    count = max(
+        100,
+        min(count, 1200),
+    )
+
+    frames = connector.get_all_timeframes(
+        symbol=symbol,
+        count=count,
+    )
+
+    results = {}
+
+    for timeframe, candles in frames.items():
+
+        if candles.empty:
+            results[timeframe] = {
+                "status": "no_data",
+            }
+            continue
+
+        results[timeframe] = (
+            institutional_engine.analyze(
+                candles
+            )
+        )
+
+    return {
+        "symbol": symbol,
+        "version": VERSION,
+        "timeframes": results,
+    }
+
+
+# ============================================================
+# DYNAMIC ANALYSIS ROUTES
+# ============================================================
 
 @app.get("/api/analysis/structure/{timeframe}")
 def structure_timeframe(
@@ -355,6 +414,50 @@ def liquidity_timeframe(
         "analysis": result,
     }
 
+
+@app.get("/api/analysis/institutional/{timeframe}")
+def institutional_timeframe(
+    timeframe: str,
+    count: int = 400,
+) -> dict:
+    symbol = get_gold_symbol()
+
+    timeframe = validate_timeframe(
+        timeframe
+    )
+
+    count = max(
+        100,
+        min(count, 1200),
+    )
+
+    candles = connector.get_candles(
+        symbol=symbol,
+        timeframe=timeframe,
+        count=count,
+    )
+
+    if candles.empty:
+        raise HTTPException(
+            status_code=503,
+            detail="No candle data available",
+        )
+
+    result = institutional_engine.analyze(
+        candles
+    )
+
+    return {
+        "symbol": symbol,
+        "timeframe": timeframe,
+        "version": VERSION,
+        "analysis": result,
+    }
+
+
+# ============================================================
+# RAW CANDLE ROUTE
+# ============================================================
 
 @app.get("/api/gold/{timeframe}")
 def gold_timeframe(
