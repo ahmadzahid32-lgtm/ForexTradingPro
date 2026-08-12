@@ -52,5 +52,3 @@ for timeframe in [
     )
 
 connector.disconnect()
-
-print("\nTEST COMPLETE")

@@ -1,0 +1,597 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+
+    <meta
+        name="viewport"
+        content="width=device-width, initial-scale=1.0"
+    >
+
+    <title>
+        Forex Trading Pro v11.1
+    </title>
+
+    <link
+        rel="stylesheet"
+        href="/static/style.css"
+    >
+</head>
+
+
+<body>
+
+<div class="app-shell">
+
+    <!-- ================================================== -->
+    <!-- HEADER -->
+    <!-- ================================================== -->
+
+    <header class="topbar">
+
+        <div>
+
+            <div class="brand">
+                Forex Trading Pro
+                <span>
+                    v11.1
+                </span>
+            </div>
+
+            <div class="subtitle">
+                Smart Structure · Liquidity · Institutional Flow · Execution
+            </div>
+
+        </div>
+
+
+        <div class="connection-area">
+
+            <span
+                id="connection-dot"
+                class="status-dot"
+            ></span>
+
+            <span
+                id="connection-text"
+            >
+                Connecting...
+            </span>
+
+        </div>
+
+    </header>
+
+
+    <!-- ================================================== -->
+    <!-- MARKET / ACCOUNT -->
+    <!-- ================================================== -->
+
+    <section class="market-strip">
+
+        <div class="market-main">
+
+            <div class="label">
+                GOLD
+            </div>
+
+            <div
+                id="gold-price"
+                class="gold-price"
+            >
+                --
+            </div>
+
+            <div
+                id="spread"
+                class="spread"
+            >
+                Spread --
+            </div>
+
+        </div>
+
+
+        <div class="account-card">
+
+            <div>
+
+                <span class="small-label">
+                    Balance
+                </span>
+
+                <strong id="balance">
+                    --
+                </strong>
+
+            </div>
+
+
+            <div>
+
+                <span class="small-label">
+                    Equity
+                </span>
+
+                <strong id="equity">
+                    --
+                </strong>
+
+            </div>
+
+
+            <div>
+
+                <span class="small-label">
+                    Floating P&amp;L
+                </span>
+
+                <strong id="floating-pnl">
+                    --
+                </strong>
+
+            </div>
+
+
+            <div>
+
+                <span class="small-label">
+                    Free Margin
+                </span>
+
+                <strong id="free-margin">
+                    --
+                </strong>
+
+            </div>
+
+        </div>
+
+    </section>
+
+
+    <!-- ================================================== -->
+    <!-- BRAIN -->
+    <!-- ================================================== -->
+
+    <section class="brain-panel">
+
+        <div class="panel-heading">
+
+            <div>
+
+                <span class="section-kicker">
+                    AI TRADER BRAIN
+                </span>
+
+                <h1 id="brain-state">
+                    ANALYZING...
+                </h1>
+
+            </div>
+
+
+            <div class="confidence-box">
+
+                <span>
+                    Confidence
+                </span>
+
+                <strong id="confidence">
+                    --/100
+                </strong>
+
+            </div>
+
+        </div>
+
+
+        <div class="brain-grid">
+
+            <div>
+
+                <h3>
+                    Why this decision
+                </h3>
+
+                <ul id="brain-reasons">
+                    <li>
+                        Waiting for analysis...
+                    </li>
+                </ul>
+
+            </div>
+
+
+            <div>
+
+                <h3>
+                    Waiting / Missing
+                </h3>
+
+                <ul id="brain-missing">
+                    <li>
+                        --
+                    </li>
+                </ul>
+
+            </div>
+
+
+            <div>
+
+                <h3>
+                    Warnings
+                </h3>
+
+                <ul id="brain-warnings">
+                    <li>
+                        --
+                    </li>
+                </ul>
+
+            </div>
+
+        </div>
+
+    </section>
+
+
+    <!-- ================================================== -->
+    <!-- EXECUTION -->
+    <!-- ================================================== -->
+
+    <section class="trade-layout">
+
+
+        <div class="trade-plan card">
+
+            <div class="card-title">
+                Trade Plan
+            </div>
+
+
+            <div class="trade-direction-row">
+
+                <div>
+
+                    <span class="small-label">
+                        Direction
+                    </span>
+
+                    <strong
+                        id="direction"
+                        class="large-value"
+                    >
+                        --
+                    </strong>
+
+                </div>
+
+
+                <div>
+
+                    <span class="small-label">
+                        Entry Status
+                    </span>
+
+                    <strong
+                        id="entry-status"
+                        class="large-value"
+                    >
+                        --
+                    </strong>
+
+                </div>
+
+            </div>
+
+
+            <div class="level-grid">
+
+                <div class="level-box">
+
+                    <span>
+                        Entry Low
+                    </span>
+
+                    <strong id="entry-low">
+                        --
+                    </strong>
+
+                </div>
+
+
+                <div class="level-box">
+
+                    <span>
+                        Entry High
+                    </span>
+
+                    <strong id="entry-high">
+                        --
+                    </strong>
+
+                </div>
+
+
+                <div class="level-box stop">
+
+                    <span>
+                        Stop Loss
+                    </span>
+
+                    <strong id="stop-loss">
+                        --
+                    </strong>
+
+                </div>
+
+
+                <div class="level-box tp">
+
+                    <span>
+                        TP1
+                    </span>
+
+                    <strong id="tp1">
+                        --
+                    </strong>
+
+                </div>
+
+
+                <div class="level-box tp">
+
+                    <span>
+                        TP2
+                    </span>
+
+                    <strong id="tp2">
+                        --
+                    </strong>
+
+                </div>
+
+
+                <div class="level-box tp">
+
+                    <span>
+                        TP3
+                    </span>
+
+                    <strong id="tp3">
+                        --
+                    </strong>
+
+                </div>
+
+            </div>
+
+
+            <div class="instruction-box">
+
+                <span class="small-label">
+                    Instruction
+                </span>
+
+                <strong id="instruction">
+                    WAIT
+                </strong>
+
+            </div>
+
+        </div>
+
+
+        <div class="execution-card card">
+
+            <div class="card-title">
+                Execution Monitor
+            </div>
+
+
+            <div class="execution-row">
+
+                <span>
+                    Entry Quality
+                </span>
+
+                <strong id="entry-quality">
+                    --
+                </strong>
+
+            </div>
+
+
+            <div class="execution-row">
+
+                <span>
+                    Trigger
+                </span>
+
+                <strong id="trigger-status">
+                    --
+                </strong>
+
+            </div>
+
+
+            <div class="execution-row">
+
+                <span>
+                    Trigger Age
+                </span>
+
+                <strong id="trigger-age">
+                    --
+                </strong>
+
+            </div>
+
+
+            <div class="execution-row">
+
+                <span>
+                    Price Location
+                </span>
+
+                <strong id="entry-relationship">
+                    --
+                </strong>
+
+            </div>
+
+
+            <div class="execution-row">
+
+                <span>
+                    Distance
+                </span>
+
+                <strong id="entry-distance">
+                    --
+                </strong>
+
+            </div>
+
+
+            <div class="execution-row">
+
+                <span>
+                    Do Not Chase
+                </span>
+
+                <strong id="do-not-chase">
+                    --
+                </strong>
+
+            </div>
+
+
+            <div class="execution-row">
+
+                <span>
+                    Remaining R:R
+                </span>
+
+                <strong id="remaining-rr">
+                    --
+                </strong>
+
+            </div>
+
+        </div>
+
+    </section>
+
+
+    <!-- ================================================== -->
+    <!-- TIMEFRAMES -->
+    <!-- ================================================== -->
+
+    <section class="card">
+
+        <div class="card-title">
+            Multi-Timeframe Analysis
+        </div>
+
+        <div
+            id="timeframe-cards"
+            class="timeframe-grid"
+        ></div>
+
+    </section>
+
+
+    <!-- ================================================== -->
+    <!-- CHART -->
+    <!-- ================================================== -->
+
+    <section class="chart-card card">
+
+        <div class="chart-header">
+
+            <div>
+
+                <div class="card-title">
+                    Live Gold Chart
+                </div>
+
+                <span id="chart-label">
+                    GOLD · M5
+                </span>
+
+            </div>
+
+
+            <select id="timeframe-select">
+
+                <option value="M1">
+                    M1
+                </option>
+
+                <option
+                    value="M5"
+                    selected
+                >
+                    M5
+                </option>
+
+                <option value="M15">
+                    M15
+                </option>
+
+                <option value="M30">
+                    M30
+                </option>
+
+                <option value="H1">
+                    H1
+                </option>
+
+                <option value="H4">
+                    H4
+                </option>
+
+                <option value="D1">
+                    D1
+                </option>
+
+            </select>
+
+        </div>
+
+
+        <canvas
+            id="price-chart"
+            width="1400"
+            height="500"
+        ></canvas>
+
+
+        <canvas
+            id="volume-chart"
+            width="1400"
+            height="150"
+        ></canvas>
+
+    </section>
+
+
+    <footer>
+
+        Analysis-only system ·
+        No automatic trade execution enabled.
+
+    </footer>
+
+</div>
+
+
+<script src="/static/app.js"></script>
+
+</body>
+
+</html>

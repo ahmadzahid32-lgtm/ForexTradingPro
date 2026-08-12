@@ -1,43 +1,62 @@
 from __future__ import annotations
 
+from pathlib import Path
+
 from fastapi import FastAPI, HTTPException
-from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 
 from app.data.mt5_connector import MT5Connector
 from app.market_engine.structure import MarketStructureEngine
 from app.liquidity_engine.liquidity import LiquidityEngine
 from app.institutional_engine.price_location import InstitutionalPriceEngine
 from app.volume_engine.momentum import VolumeMomentumEngine
+from app.ai_brain.confluence import ConfluenceBrain
+from app.execution_engine.execution import ExecutionEngine
 
 
-VERSION = "11.0.5"
+VERSION = "11.1.0"
+
+
+BASE_DIR = Path(__file__).resolve().parent.parent
+
+FRONTEND_DIR = BASE_DIR / "frontend"
+
 
 app = FastAPI(
-    title="Forex Trading Pro API",
+    title="Forex Trading Pro",
     version=VERSION,
     description=(
-        "Live MT5 market analysis API with structure, liquidity, "
-        "institutional price-location, volume and momentum engines"
+        "Forex Trading Pro — "
+        "live MT5 analysis and execution planning dashboard."
     ),
 )
 
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=False,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
 
+# ============================================================
+# ENGINES
+# ============================================================
 
 connector = MT5Connector()
+
 structure_engine = MarketStructureEngine()
+
 liquidity_engine = LiquidityEngine()
+
 institutional_engine = InstitutionalPriceEngine()
+
 volume_engine = VolumeMomentumEngine()
 
+brain = ConfluenceBrain()
 
-ALLOWED_TIMEFRAMES = [
+execution_engine = ExecutionEngine()
+
+
+# ============================================================
+# TIMEFRAMES
+# ============================================================
+
+SUPPORTED_TIMEFRAMES = (
     "M1",
     "M5",
     "M15",
@@ -45,32 +64,51 @@ ALLOWED_TIMEFRAMES = [
     "H1",
     "H4",
     "D1",
-]
+)
 
 
 # ============================================================
-# STARTUP / SHUTDOWN
+# STATIC FRONTEND
 # ============================================================
 
-@app.on_event("startup")
-def startup_event() -> None:
-    if not connector.connect():
-        print("WARNING: MT5 connection failed on startup.")
+if FRONTEND_DIR.exists():
 
-
-@app.on_event("shutdown")
-def shutdown_event() -> None:
-    connector.disconnect()
+    app.mount(
+        "/static",
+        StaticFiles(
+            directory=str(
+                FRONTEND_DIR
+            )
+        ),
+        name="static",
+    )
 
 
 # ============================================================
 # HELPERS
 # ============================================================
 
+def ensure_connection() -> None:
+
+    if connector.connect():
+        return
+
+    raise HTTPException(
+        status_code=503,
+        detail="MT5 connection failed",
+    )
+
+
 def get_gold_symbol() -> str:
-    symbol = connector.find_symbol("XAUUSD")
+
+    ensure_connection()
+
+    symbol = connector.find_symbol(
+        "XAUUSD"
+    )
 
     if not symbol:
+
         raise HTTPException(
             status_code=404,
             detail="Gold symbol not found",
@@ -79,64 +117,263 @@ def get_gold_symbol() -> str:
     return symbol
 
 
-def validate_timeframe(timeframe: str) -> str:
-    timeframe = timeframe.upper()
-
-    if timeframe not in ALLOWED_TIMEFRAMES:
-        raise HTTPException(
-            status_code=400,
-            detail=(
-                f"Unsupported timeframe: {timeframe}. "
-                f"Allowed: {ALLOWED_TIMEFRAMES}"
-            ),
-        )
-
-    return timeframe
-
-
-def get_candles(
-    symbol: str,
-    timeframe: str,
-    count: int,
+def load_market_data(
+    count: int = 400,
 ):
-    candles = connector.get_candles(
-        symbol=symbol,
-        timeframe=timeframe,
-        count=count,
+
+    symbol = get_gold_symbol()
+
+    frames = (
+        connector.get_all_timeframes(
+            symbol=symbol,
+            count=count,
+        )
     )
 
-    if candles.empty:
+    if not frames:
+
         raise HTTPException(
             status_code=503,
             detail=(
-                f"No candle data available for "
-                f"{symbol} {timeframe}"
+                "Unable to retrieve MT5 market data"
             ),
         )
 
-    return candles
+    return symbol, frames
+
+
+def build_analysis(
+    frames,
+):
+
+    structure = {}
+
+    liquidity = {}
+
+    institutional = {}
+
+    volume = {}
+
+    for timeframe in SUPPORTED_TIMEFRAMES:
+
+        candles = frames.get(
+            timeframe
+        )
+
+        if candles is None:
+            continue
+
+        if candles.empty:
+            continue
+
+        structure[
+            timeframe
+        ] = (
+            structure_engine.analyze(
+                candles
+            )
+        )
+
+        liquidity[
+            timeframe
+        ] = (
+            liquidity_engine.analyze(
+                candles
+            )
+        )
+
+        institutional[
+            timeframe
+        ] = (
+            institutional_engine.analyze(
+                candles
+            )
+        )
+
+        volume[
+            timeframe
+        ] = (
+            volume_engine.analyze(
+                candles
+            )
+        )
+
+    return {
+        "structure": structure,
+        "liquidity": liquidity,
+        "institutional": institutional,
+        "volume": volume,
+    }
+
+
+def build_timeframe_summary(
+    structure,
+    liquidity,
+    institutional,
+    volume,
+):
+
+    result = {}
+
+    for timeframe in SUPPORTED_TIMEFRAMES:
+
+        structure_data = (
+            structure.get(
+                timeframe,
+                {},
+            )
+        )
+
+        liquidity_data = (
+            liquidity.get(
+                timeframe,
+                {},
+            )
+        )
+
+        institutional_data = (
+            institutional.get(
+                timeframe,
+                {},
+            )
+        )
+
+        volume_data = (
+            volume.get(
+                timeframe,
+                {},
+            )
+        )
+
+        inner_volume = (
+            volume_data.get(
+                "volume",
+                {},
+            )
+        )
+
+        result[
+            timeframe
+        ] = {
+
+            "trend": (
+                structure_data.get(
+                    "trend"
+                )
+            ),
+
+            "structure": (
+                structure_data.get(
+                    "structure"
+                )
+            ),
+
+            "market_state": (
+                structure_data.get(
+                    "market_state",
+                    {}
+                ).get(
+                    "state"
+                )
+            ),
+
+            "momentum": (
+                volume_data.get(
+                    "state"
+                )
+            ),
+
+            "rvol": (
+                inner_volume.get(
+                    "rvol"
+                )
+            ),
+
+            "buyer_pressure": (
+                inner_volume.get(
+                    "buyer_pressure_pct"
+                )
+            ),
+
+            "seller_pressure": (
+                inner_volume.get(
+                    "seller_pressure_pct"
+                )
+            ),
+
+            "volume_state": (
+                inner_volume.get(
+                    "state"
+                )
+            ),
+
+            "price_location": (
+                institutional_data.get(
+                    "price_location",
+                    {}
+                ).get(
+                    "zone"
+                )
+            ),
+
+            "liquidity_sweep": (
+                liquidity_data.get(
+                    "sweep",
+                    {}
+                ).get(
+                    "type"
+                )
+            ),
+
+            "support": (
+                structure_data.get(
+                    "support"
+                )
+            ),
+
+            "resistance": (
+                structure_data.get(
+                    "resistance"
+                )
+            ),
+        }
+
+    return result
 
 
 # ============================================================
-# ROOT
+# DASHBOARD
 # ============================================================
 
 @app.get("/")
-def root() -> dict:
-    return {
-        "app": "Forex Trading Pro",
-        "version": VERSION,
-        "status": "running",
-        "mode": "read-only",
-        "modules": [
-            "MT5 Live Core",
-            "Multi-Timeframe Market Data",
-            "Market Structure Engine",
-            "Liquidity Engine",
-            "Institutional Price-Location Engine",
-            "Volume + Momentum Engine",
-        ],
-    }
+def dashboard():
+
+    dashboard_file = (
+        FRONTEND_DIR
+        / "index.html"
+    )
+
+    if not dashboard_file.exists():
+
+        return {
+            "name": (
+                "Forex Trading Pro"
+            ),
+
+            "version": VERSION,
+
+            "status": "running",
+
+            "message": (
+                "Frontend not found"
+            ),
+        }
+
+    return FileResponse(
+        str(
+            dashboard_file
+        )
+    )
 
 
 # ============================================================
@@ -144,13 +381,22 @@ def root() -> dict:
 # ============================================================
 
 @app.get("/api/health")
-def health() -> dict:
-    status = connector.status()
+def health():
+
+    connected = connector.connect()
 
     return {
-        "api": "online",
+        "status": (
+            "ok"
+            if connected
+            else "mt5_disconnected"
+        ),
+
         "version": VERSION,
-        "mt5_connected": status["connected"],
+
+        "mt5_connected": (
+            connected
+        ),
     }
 
 
@@ -159,497 +405,493 @@ def health() -> dict:
 # ============================================================
 
 @app.get("/api/account")
-def account() -> dict:
+def account():
+
+    ensure_connection()
+
     status = connector.status()
 
-    account_data = status.get("account")
+    account_data = (
+        status.get(
+            "account"
+        )
+    )
 
     if not account_data:
+
         raise HTTPException(
             status_code=503,
-            detail="MT5 account information unavailable",
+            detail=(
+                "MT5 account information unavailable"
+            ),
         )
 
     return {
-        "login": account_data.get("login"),
-        "server": account_data.get("server"),
-        "currency": account_data.get("currency"),
 
-        "balance": account_data.get("balance"),
-        "equity": account_data.get("equity"),
-        "profit": account_data.get("profit"),
+        "login": (
+            account_data.get(
+                "login"
+            )
+        ),
 
-        "margin": account_data.get("margin"),
-        "margin_free": account_data.get("margin_free"),
-        "margin_level": account_data.get("margin_level"),
+        "server": (
+            account_data.get(
+                "server"
+            )
+        ),
+
+        "currency": (
+            account_data.get(
+                "currency"
+            )
+        ),
+
+        "balance": (
+            account_data.get(
+                "balance"
+            )
+        ),
+
+        "equity": (
+            account_data.get(
+                "equity"
+            )
+        ),
+
+        "profit": (
+            account_data.get(
+                "profit"
+            )
+        ),
+
+        "margin": (
+            account_data.get(
+                "margin"
+            )
+        ),
+
+        "margin_free": (
+            account_data.get(
+                "margin_free"
+            )
+        ),
+
+        "margin_level": (
+            account_data.get(
+                "margin_level"
+            )
+        ),
     }
 
 
 # ============================================================
-# GOLD LIVE QUOTE
+# MARKET
 # ============================================================
 
-@app.get("/api/gold")
-def gold() -> dict:
-    symbol = get_gold_symbol()
+@app.get("/api/market")
+def market():
 
-    tick = connector.get_tick(symbol)
+    symbol, frames = (
+        load_market_data(
+            count=100
+        )
+    )
 
-    if not tick:
-        raise HTTPException(
-            status_code=503,
-            detail="Gold tick unavailable",
+    tick = connector.get_tick(
+        symbol
+    )
+
+    timeframe_summary = {}
+
+    for timeframe in SUPPORTED_TIMEFRAMES:
+
+        candles = frames.get(
+            timeframe
         )
 
-    return tick
-
-
-# ============================================================
-# GOLD ALL TIMEFRAMES
-# ============================================================
-
-@app.get("/api/gold/all-timeframes")
-def gold_all_timeframes(
-    count: int = 100,
-) -> dict:
-
-    symbol = get_gold_symbol()
-
-    count = max(
-        10,
-        min(count, 500),
-    )
-
-    frames = connector.get_all_timeframes(
-        symbol=symbol,
-        count=count,
-    )
-
-    result = {}
-
-    for timeframe, candles in frames.items():
+        if candles is None:
+            continue
 
         if candles.empty:
-            result[timeframe] = {
-                "count": 0,
-                "latest": None,
-            }
             continue
 
         latest = candles.iloc[-1]
 
-        result[timeframe] = {
-            "count": len(candles),
+        timeframe_summary[
+            timeframe
+        ] = {
 
-            "latest": {
-                "time": latest["time"].isoformat(),
+            "count": len(
+                candles
+            ),
 
-                "open": float(
-                    latest["open"]
-                ),
+            "time": (
+                latest[
+                    "time"
+                ].isoformat()
+            ),
 
-                "high": float(
-                    latest["high"]
-                ),
+            "open": float(
+                latest["open"]
+            ),
 
-                "low": float(
-                    latest["low"]
-                ),
+            "high": float(
+                latest["high"]
+            ),
 
-                "close": float(
-                    latest["close"]
-                ),
+            "low": float(
+                latest["low"]
+            ),
 
-                "tick_volume": int(
-                    latest["tick_volume"]
-                ),
-            },
+            "close": float(
+                latest["close"]
+            ),
+
+            "tick_volume": int(
+                latest[
+                    "tick_volume"
+                ]
+            ),
         }
 
     return {
+
         "symbol": symbol,
-        "requested_candles": count,
-        "timeframes": result,
+
+        "version": VERSION,
+
+        "tick": tick,
+
+        "timeframes": (
+            timeframe_summary
+        ),
     }
 
 
 # ============================================================
-# STRUCTURE ALL
+# EXECUTION
 # ============================================================
 
-@app.get("/api/analysis/structure/all")
-def structure_all_timeframes(
-    count: int = 300,
-) -> dict:
+@app.get("/api/execution")
+def execution():
+
+    symbol, frames = (
+        load_market_data(
+            count=400
+        )
+    )
+
+    missing = [
+
+        timeframe
+
+        for timeframe
+        in SUPPORTED_TIMEFRAMES
+
+        if timeframe
+        not in frames
+
+        or frames[
+            timeframe
+        ].empty
+    ]
+
+    if missing:
+
+        raise HTTPException(
+            status_code=503,
+            detail={
+
+                "message": (
+                    "Required market data missing"
+                ),
+
+                "timeframes": missing,
+            },
+        )
+
+    analysis = build_analysis(
+        frames
+    )
+
+    structure = (
+        analysis[
+            "structure"
+        ]
+    )
+
+    liquidity = (
+        analysis[
+            "liquidity"
+        ]
+    )
+
+    institutional = (
+        analysis[
+            "institutional"
+        ]
+    )
+
+    volume = (
+        analysis[
+            "volume"
+        ]
+    )
+
+    decision = brain.analyze(
+
+        structure=structure,
+
+        liquidity=liquidity,
+
+        institutional=(
+            institutional
+        ),
+
+        volume=volume,
+    )
+
+    direction = decision.get(
+        "direction"
+    )
+
+    execution_plan = None
+
+    if direction in (
+        "BUY",
+        "SELL",
+    ):
+
+        execution_plan = (
+            execution_engine.analyze(
+
+                direction=direction,
+
+                brain_state=(
+                    decision.get(
+                        "state",
+                        "NO TRADE",
+                    )
+                ),
+
+                confidence=(
+                    decision.get(
+                        "confidence",
+                        0,
+                    )
+                ),
+
+                m1=frames["M1"],
+
+                m5=frames["M5"],
+
+                structure=structure,
+
+                liquidity=liquidity,
+
+                institutional=(
+                    institutional
+                ),
+
+                volume=volume,
+            )
+        )
+
+    else:
+
+        execution_plan = {
+
+            "status": "no_direction",
+
+            "version": (
+                execution_engine.VERSION
+            ),
+
+            "entry_status": "WAIT",
+
+            "entry_quality": (
+                "NO_SETUP"
+            ),
+
+            "reason": (
+                "No clear directional edge"
+            ),
+
+            "instruction": (
+                "WAIT"
+            ),
+
+            "do_not_chase": True,
+        }
+
+    tick = connector.get_tick(
+        symbol
+    )
+
+    timeframe_summary = (
+        build_timeframe_summary(
+
+            structure=structure,
+
+            liquidity=liquidity,
+
+            institutional=(
+                institutional
+            ),
+
+            volume=volume,
+        )
+    )
+
+    return {
+
+        "status": "ok",
+
+        "version": VERSION,
+
+        "mode": "ANALYSIS_ONLY",
+
+        "symbol": symbol,
+
+        "market": {
+
+            "bid": (
+                tick.get(
+                    "bid"
+                )
+                if tick
+                else None
+            ),
+
+            "ask": (
+                tick.get(
+                    "ask"
+                )
+                if tick
+                else None
+            ),
+
+            "spread": (
+                tick.get(
+                    "spread"
+                )
+                if tick
+                else None
+            ),
+
+            "time": (
+                tick.get(
+                    "time"
+                )
+                if tick
+                else None
+            ),
+        },
+
+        "decision": decision,
+
+        "execution": (
+            execution_plan
+        ),
+
+        "timeframe_summary": (
+            timeframe_summary
+        ),
+    }
+
+
+# ============================================================
+# FULL ANALYSIS DEBUG
+# ============================================================
+
+@app.get("/api/analysis/full")
+def full_analysis():
+
+    symbol, frames = (
+        load_market_data(
+            count=400
+        )
+    )
+
+    analysis = build_analysis(
+        frames
+    )
+
+    return {
+
+        "status": "ok",
+
+        "version": VERSION,
+
+        "symbol": symbol,
+
+        **analysis,
+    }
+
+
+# ============================================================
+# RAW CANDLES FOR DASHBOARD
+# ============================================================
+
+@app.get(
+    "/api/candles/{timeframe}"
+)
+def candles(
+    timeframe: str,
+    count: int = 150,
+):
+
+    timeframe = (
+        timeframe.upper()
+    )
+
+    if timeframe not in (
+        SUPPORTED_TIMEFRAMES
+    ):
+
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                "Unsupported timeframe"
+            ),
+        )
 
     symbol = get_gold_symbol()
 
     count = max(
         50,
-        min(count, 1000),
+        min(
+            count,
+            500,
+        ),
     )
 
-    frames = connector.get_all_timeframes(
-        symbol=symbol,
-        count=count,
-    )
-
-    results = {}
-
-    for timeframe, candles in frames.items():
-
-        if candles.empty:
-            results[timeframe] = {
-                "status": "no_data",
-            }
-
-            continue
-
-        results[timeframe] = (
-            structure_engine.analyze(
-                candles
-            )
-        )
-
-    return {
-        "symbol": symbol,
-        "version": VERSION,
-        "timeframes": results,
-    }
-
-
-# ============================================================
-# LIQUIDITY ALL
-# ============================================================
-
-@app.get("/api/analysis/liquidity/all")
-def liquidity_all_timeframes(
-    count: int = 300,
-) -> dict:
-
-    symbol = get_gold_symbol()
-
-    count = max(
-        50,
-        min(count, 1000),
-    )
-
-    frames = connector.get_all_timeframes(
-        symbol=symbol,
-        count=count,
-    )
-
-    results = {}
-
-    for timeframe, candles in frames.items():
-
-        if candles.empty:
-            results[timeframe] = {
-                "status": "no_data",
-            }
-
-            continue
-
-        results[timeframe] = (
-            liquidity_engine.analyze(
-                candles
-            )
-        )
-
-    return {
-        "symbol": symbol,
-        "version": VERSION,
-        "timeframes": results,
-    }
-
-
-# ============================================================
-# INSTITUTIONAL ALL
-# ============================================================
-
-@app.get("/api/analysis/institutional/all")
-def institutional_all_timeframes(
-    count: int = 400,
-) -> dict:
-
-    symbol = get_gold_symbol()
-
-    count = max(
-        100,
-        min(count, 1200),
-    )
-
-    frames = connector.get_all_timeframes(
-        symbol=symbol,
-        count=count,
-    )
-
-    results = {}
-
-    for timeframe, candles in frames.items():
-
-        if candles.empty:
-            results[timeframe] = {
-                "status": "no_data",
-            }
-
-            continue
-
-        results[timeframe] = (
-            institutional_engine.analyze(
-                candles
-            )
-        )
-
-    return {
-        "symbol": symbol,
-        "version": VERSION,
-        "timeframes": results,
-    }
-
-
-# ============================================================
-# VOLUME + MOMENTUM ALL
-# ============================================================
-
-@app.get("/api/analysis/volume/all")
-def volume_all_timeframes(
-    count: int = 300,
-) -> dict:
-
-    symbol = get_gold_symbol()
-
-    count = max(
-        100,
-        min(count, 1000),
-    )
-
-    frames = connector.get_all_timeframes(
-        symbol=symbol,
-        count=count,
-    )
-
-    results = {}
-
-    for timeframe, candles in frames.items():
-
-        if candles.empty:
-            results[timeframe] = {
-                "status": "no_data",
-            }
-
-            continue
-
-        results[timeframe] = (
-            volume_engine.analyze(
-                candles
-            )
-        )
-
-    return {
-        "symbol": symbol,
-        "version": VERSION,
-        "timeframes": results,
-    }
-
-
-# ============================================================
-# STRUCTURE SINGLE TF
-# ============================================================
-
-@app.get("/api/analysis/structure/{timeframe}")
-def structure_timeframe(
-    timeframe: str,
-    count: int = 300,
-) -> dict:
-
-    symbol = get_gold_symbol()
-
-    timeframe = validate_timeframe(
-        timeframe
-    )
-
-    count = max(
-        50,
-        min(count, 1000),
-    )
-
-    candles = get_candles(
-        symbol,
-        timeframe,
-        count,
-    )
-
-    result = (
-        structure_engine.analyze(
-            candles
+    frame = (
+        connector.get_candles(
+            symbol=symbol,
+            timeframe=timeframe,
+            count=count,
         )
     )
 
-    return {
-        "symbol": symbol,
-        "timeframe": timeframe,
-        "version": VERSION,
-        "analysis": result,
-    }
+    if frame.empty:
 
-
-# ============================================================
-# LIQUIDITY SINGLE TF
-# ============================================================
-
-@app.get("/api/analysis/liquidity/{timeframe}")
-def liquidity_timeframe(
-    timeframe: str,
-    count: int = 300,
-) -> dict:
-
-    symbol = get_gold_symbol()
-
-    timeframe = validate_timeframe(
-        timeframe
-    )
-
-    count = max(
-        50,
-        min(count, 1000),
-    )
-
-    candles = get_candles(
-        symbol,
-        timeframe,
-        count,
-    )
-
-    result = (
-        liquidity_engine.analyze(
-            candles
+        raise HTTPException(
+            status_code=503,
+            detail=(
+                "No candle data"
+            ),
         )
-    )
 
-    return {
-        "symbol": symbol,
-        "timeframe": timeframe,
-        "version": VERSION,
-        "analysis": result,
-    }
+    result = []
 
+    for row in (
+        frame.itertuples()
+    ):
 
-# ============================================================
-# INSTITUTIONAL SINGLE TF
-# ============================================================
-
-@app.get("/api/analysis/institutional/{timeframe}")
-def institutional_timeframe(
-    timeframe: str,
-    count: int = 400,
-) -> dict:
-
-    symbol = get_gold_symbol()
-
-    timeframe = validate_timeframe(
-        timeframe
-    )
-
-    count = max(
-        100,
-        min(count, 1200),
-    )
-
-    candles = get_candles(
-        symbol,
-        timeframe,
-        count,
-    )
-
-    result = (
-        institutional_engine.analyze(
-            candles
-        )
-    )
-
-    return {
-        "symbol": symbol,
-        "timeframe": timeframe,
-        "version": VERSION,
-        "analysis": result,
-    }
-
-
-# ============================================================
-# VOLUME + MOMENTUM SINGLE TF
-# ============================================================
-
-@app.get("/api/analysis/volume/{timeframe}")
-def volume_timeframe(
-    timeframe: str,
-    count: int = 300,
-) -> dict:
-
-    symbol = get_gold_symbol()
-
-    timeframe = validate_timeframe(
-        timeframe
-    )
-
-    count = max(
-        100,
-        min(count, 1000),
-    )
-
-    candles = get_candles(
-        symbol,
-        timeframe,
-        count,
-    )
-
-    result = (
-        volume_engine.analyze(
-            candles
-        )
-    )
-
-    return {
-        "symbol": symbol,
-        "timeframe": timeframe,
-        "version": VERSION,
-        "analysis": result,
-    }
-
-
-# ============================================================
-# RAW CANDLES
-# ============================================================
-
-@app.get("/api/gold/{timeframe}")
-def gold_timeframe(
-    timeframe: str,
-    count: int = 200,
-) -> dict:
-
-    symbol = get_gold_symbol()
-
-    timeframe = validate_timeframe(
-        timeframe
-    )
-
-    count = max(
-        10,
-        min(count, 1000),
-    )
-
-    candles = get_candles(
-        symbol,
-        timeframe,
-        count,
-    )
-
-    rows = []
-
-    for row in candles.itertuples():
-
-        rows.append(
+        result.append(
             {
+
                 "time": (
                     row.time.isoformat()
                 ),
@@ -670,23 +912,21 @@ def gold_timeframe(
                     row.close
                 ),
 
-                "tick_volume": int(
+                "volume": int(
                     row.tick_volume
-                ),
-
-                "spread": int(
-                    row.spread
-                ),
-
-                "real_volume": int(
-                    row.real_volume
                 ),
             }
         )
 
     return {
+
         "symbol": symbol,
+
         "timeframe": timeframe,
-        "count": len(rows),
-        "candles": rows,
+
+        "count": len(
+            result
+        ),
+
+        "candles": result,
     }
