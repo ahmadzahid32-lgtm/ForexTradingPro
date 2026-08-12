@@ -1,0 +1,7 @@
+fastapi
+uvicorn
+MetaTrader5
+pandas
+numpy
+python-dotenv
+pydantic

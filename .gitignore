@@ -1,0 +1,33 @@
+# Python
+__pycache__/
+*.py[cod]
+*.pyd
+.venv/
+venv/
+
+# Secrets - NEVER upload these
+.env
+*.env
+secrets.json
+credentials.json
+mt5_credentials.json
+account_config.json
+execution_unlock.json
+
+# Logs / journal runtime data
+logs/*
+journal/*
+!logs/.gitkeep
+!journal/.gitkeep
+
+# Windows
+Thumbs.db
+Desktop.ini
+
+# IDE
+.vscode/
+.idea/
+
+# Temporary files
+*.tmp
+*.log
