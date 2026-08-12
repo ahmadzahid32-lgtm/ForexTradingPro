@@ -4,14 +4,15 @@ from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.data.mt5_connector import MT5Connector
+from app.market_engine.structure import MarketStructureEngine
 
 
-VERSION = "11.0.1"
+VERSION = "11.0.2"
 
 app = FastAPI(
     title="Forex Trading Pro API",
     version=VERSION,
-    description="Read-only live MT5 market API",
+    description="Read-only live MT5 market and structure analysis API",
 )
 
 app.add_middleware(
@@ -23,6 +24,7 @@ app.add_middleware(
 )
 
 connector = MT5Connector()
+structure_engine = MarketStructureEngine()
 
 ALLOWED_TIMEFRAMES = [
     "M1",
@@ -46,6 +48,33 @@ def shutdown_event() -> None:
     connector.disconnect()
 
 
+def get_gold_symbol() -> str:
+    symbol = connector.find_symbol("XAUUSD")
+
+    if not symbol:
+        raise HTTPException(
+            status_code=404,
+            detail="Gold symbol not found",
+        )
+
+    return symbol
+
+
+def validate_timeframe(timeframe: str) -> str:
+    timeframe = timeframe.upper()
+
+    if timeframe not in ALLOWED_TIMEFRAMES:
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                f"Unsupported timeframe: {timeframe}. "
+                f"Allowed: {ALLOWED_TIMEFRAMES}"
+            ),
+        )
+
+    return timeframe
+
+
 @app.get("/")
 def root() -> dict:
     return {
@@ -53,6 +82,11 @@ def root() -> dict:
         "version": VERSION,
         "status": "running",
         "mode": "read-only",
+        "modules": [
+            "MT5 Live Core",
+            "Multi-Timeframe Market Data",
+            "Market Structure Engine",
+        ],
     }
 
 
@@ -93,14 +127,7 @@ def account() -> dict:
 
 @app.get("/api/gold")
 def gold() -> dict:
-    symbol = connector.find_symbol("XAUUSD")
-
-    if not symbol:
-        raise HTTPException(
-            status_code=404,
-            detail="Gold symbol not found",
-        )
-
+    symbol = get_gold_symbol()
     tick = connector.get_tick(symbol)
 
     if not tick:
@@ -112,22 +139,20 @@ def gold() -> dict:
     return tick
 
 
-# IMPORTANT:
-# Fixed routes must come BEFORE /api/gold/{timeframe}
+# ------------------------------------------------------------
+# FIXED ROUTES MUST STAY ABOVE /api/gold/{timeframe}
+# ------------------------------------------------------------
+
 @app.get("/api/gold/all-timeframes")
 def gold_all_timeframes(
     count: int = 100,
 ) -> dict:
+    symbol = get_gold_symbol()
 
-    symbol = connector.find_symbol("XAUUSD")
-
-    if not symbol:
-        raise HTTPException(
-            status_code=404,
-            detail="Gold symbol not found",
-        )
-
-    count = max(10, min(count, 500))
+    count = max(
+        10,
+        min(count, 500),
+    )
 
     frames = connector.get_all_timeframes(
         symbol=symbol,
@@ -168,32 +193,100 @@ def gold_all_timeframes(
     }
 
 
+@app.get("/api/analysis/structure/all")
+def structure_all_timeframes(
+    count: int = 300,
+) -> dict:
+    symbol = get_gold_symbol()
+
+    count = max(
+        50,
+        min(count, 1000),
+    )
+
+    frames = connector.get_all_timeframes(
+        symbol=symbol,
+        count=count,
+    )
+
+    results = {}
+
+    for timeframe, candles in frames.items():
+
+        if candles.empty:
+            results[timeframe] = {
+                "status": "no_data",
+            }
+            continue
+
+        results[timeframe] = (
+            structure_engine.analyze(
+                candles
+            )
+        )
+
+    return {
+        "symbol": symbol,
+        "version": VERSION,
+        "timeframes": results,
+    }
+
+
+@app.get("/api/analysis/structure/{timeframe}")
+def structure_timeframe(
+    timeframe: str,
+    count: int = 300,
+) -> dict:
+    symbol = get_gold_symbol()
+
+    timeframe = validate_timeframe(
+        timeframe
+    )
+
+    count = max(
+        50,
+        min(count, 1000),
+    )
+
+    candles = connector.get_candles(
+        symbol=symbol,
+        timeframe=timeframe,
+        count=count,
+    )
+
+    if candles.empty:
+        raise HTTPException(
+            status_code=503,
+            detail="No candle data available",
+        )
+
+    result = structure_engine.analyze(
+        candles
+    )
+
+    return {
+        "symbol": symbol,
+        "timeframe": timeframe,
+        "version": VERSION,
+        "analysis": result,
+    }
+
+
 @app.get("/api/gold/{timeframe}")
 def gold_timeframe(
     timeframe: str,
     count: int = 200,
 ) -> dict:
+    symbol = get_gold_symbol()
 
-    symbol = connector.find_symbol("XAUUSD")
+    timeframe = validate_timeframe(
+        timeframe
+    )
 
-    if not symbol:
-        raise HTTPException(
-            status_code=404,
-            detail="Gold symbol not found",
-        )
-
-    timeframe = timeframe.upper()
-
-    if timeframe not in ALLOWED_TIMEFRAMES:
-        raise HTTPException(
-            status_code=400,
-            detail=(
-                f"Unsupported timeframe: {timeframe}. "
-                f"Allowed: {ALLOWED_TIMEFRAMES}"
-            ),
-        )
-
-    count = max(10, min(count, 1000))
+    count = max(
+        10,
+        min(count, 1000),
+    )
 
     candles = connector.get_candles(
         symbol=symbol,
@@ -217,9 +310,15 @@ def gold_timeframe(
                 "high": float(row.high),
                 "low": float(row.low),
                 "close": float(row.close),
-                "tick_volume": int(row.tick_volume),
-                "spread": int(row.spread),
-                "real_volume": int(row.real_volume),
+                "tick_volume": int(
+                    row.tick_volume
+                ),
+                "spread": int(
+                    row.spread
+                ),
+                "real_volume": int(
+                    row.real_volume
+                ),
             }
         )
 
