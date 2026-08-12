@@ -7,16 +7,17 @@ from app.data.mt5_connector import MT5Connector
 from app.market_engine.structure import MarketStructureEngine
 from app.liquidity_engine.liquidity import LiquidityEngine
 from app.institutional_engine.price_location import InstitutionalPriceEngine
+from app.volume_engine.momentum import VolumeMomentumEngine
 
 
-VERSION = "11.0.4"
+VERSION = "11.0.5"
 
 app = FastAPI(
     title="Forex Trading Pro API",
     version=VERSION,
     description=(
-        "Read-only live MT5 market, structure, liquidity "
-        "and institutional price-location analysis API"
+        "Live MT5 market analysis API with structure, liquidity, "
+        "institutional price-location, volume and momentum engines"
     ),
 )
 
@@ -28,10 +29,13 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+
 connector = MT5Connector()
 structure_engine = MarketStructureEngine()
 liquidity_engine = LiquidityEngine()
 institutional_engine = InstitutionalPriceEngine()
+volume_engine = VolumeMomentumEngine()
+
 
 ALLOWED_TIMEFRAMES = [
     "M1",
@@ -44,6 +48,10 @@ ALLOWED_TIMEFRAMES = [
 ]
 
 
+# ============================================================
+# STARTUP / SHUTDOWN
+# ============================================================
+
 @app.on_event("startup")
 def startup_event() -> None:
     if not connector.connect():
@@ -54,6 +62,10 @@ def startup_event() -> None:
 def shutdown_event() -> None:
     connector.disconnect()
 
+
+# ============================================================
+# HELPERS
+# ============================================================
 
 def get_gold_symbol() -> str:
     symbol = connector.find_symbol("XAUUSD")
@@ -82,6 +94,33 @@ def validate_timeframe(timeframe: str) -> str:
     return timeframe
 
 
+def get_candles(
+    symbol: str,
+    timeframe: str,
+    count: int,
+):
+    candles = connector.get_candles(
+        symbol=symbol,
+        timeframe=timeframe,
+        count=count,
+    )
+
+    if candles.empty:
+        raise HTTPException(
+            status_code=503,
+            detail=(
+                f"No candle data available for "
+                f"{symbol} {timeframe}"
+            ),
+        )
+
+    return candles
+
+
+# ============================================================
+# ROOT
+# ============================================================
+
 @app.get("/")
 def root() -> dict:
     return {
@@ -95,9 +134,14 @@ def root() -> dict:
             "Market Structure Engine",
             "Liquidity Engine",
             "Institutional Price-Location Engine",
+            "Volume + Momentum Engine",
         ],
     }
 
+
+# ============================================================
+# HEALTH
+# ============================================================
 
 @app.get("/api/health")
 def health() -> dict:
@@ -110,9 +154,14 @@ def health() -> dict:
     }
 
 
+# ============================================================
+# ACCOUNT
+# ============================================================
+
 @app.get("/api/account")
 def account() -> dict:
     status = connector.status()
+
     account_data = status.get("account")
 
     if not account_data:
@@ -125,18 +174,25 @@ def account() -> dict:
         "login": account_data.get("login"),
         "server": account_data.get("server"),
         "currency": account_data.get("currency"),
+
         "balance": account_data.get("balance"),
         "equity": account_data.get("equity"),
         "profit": account_data.get("profit"),
+
         "margin": account_data.get("margin"),
         "margin_free": account_data.get("margin_free"),
         "margin_level": account_data.get("margin_level"),
     }
 
 
+# ============================================================
+# GOLD LIVE QUOTE
+# ============================================================
+
 @app.get("/api/gold")
 def gold() -> dict:
     symbol = get_gold_symbol()
+
     tick = connector.get_tick(symbol)
 
     if not tick:
@@ -149,13 +205,14 @@ def gold() -> dict:
 
 
 # ============================================================
-# FIXED ROUTES
+# GOLD ALL TIMEFRAMES
 # ============================================================
 
 @app.get("/api/gold/all-timeframes")
 def gold_all_timeframes(
     count: int = 100,
 ) -> dict:
+
     symbol = get_gold_symbol()
 
     count = max(
@@ -183,12 +240,26 @@ def gold_all_timeframes(
 
         result[timeframe] = {
             "count": len(candles),
+
             "latest": {
                 "time": latest["time"].isoformat(),
-                "open": float(latest["open"]),
-                "high": float(latest["high"]),
-                "low": float(latest["low"]),
-                "close": float(latest["close"]),
+
+                "open": float(
+                    latest["open"]
+                ),
+
+                "high": float(
+                    latest["high"]
+                ),
+
+                "low": float(
+                    latest["low"]
+                ),
+
+                "close": float(
+                    latest["close"]
+                ),
+
                 "tick_volume": int(
                     latest["tick_volume"]
                 ),
@@ -203,13 +274,14 @@ def gold_all_timeframes(
 
 
 # ============================================================
-# STRUCTURE
+# STRUCTURE ALL
 # ============================================================
 
 @app.get("/api/analysis/structure/all")
 def structure_all_timeframes(
     count: int = 300,
 ) -> dict:
+
     symbol = get_gold_symbol()
 
     count = max(
@@ -230,6 +302,7 @@ def structure_all_timeframes(
             results[timeframe] = {
                 "status": "no_data",
             }
+
             continue
 
         results[timeframe] = (
@@ -246,13 +319,14 @@ def structure_all_timeframes(
 
 
 # ============================================================
-# LIQUIDITY
+# LIQUIDITY ALL
 # ============================================================
 
 @app.get("/api/analysis/liquidity/all")
 def liquidity_all_timeframes(
     count: int = 300,
 ) -> dict:
+
     symbol = get_gold_symbol()
 
     count = max(
@@ -273,6 +347,7 @@ def liquidity_all_timeframes(
             results[timeframe] = {
                 "status": "no_data",
             }
+
             continue
 
         results[timeframe] = (
@@ -289,13 +364,14 @@ def liquidity_all_timeframes(
 
 
 # ============================================================
-# INSTITUTIONAL
+# INSTITUTIONAL ALL
 # ============================================================
 
 @app.get("/api/analysis/institutional/all")
 def institutional_all_timeframes(
     count: int = 400,
 ) -> dict:
+
     symbol = get_gold_symbol()
 
     count = max(
@@ -316,6 +392,7 @@ def institutional_all_timeframes(
             results[timeframe] = {
                 "status": "no_data",
             }
+
             continue
 
         results[timeframe] = (
@@ -332,7 +409,52 @@ def institutional_all_timeframes(
 
 
 # ============================================================
-# DYNAMIC ANALYSIS ROUTES
+# VOLUME + MOMENTUM ALL
+# ============================================================
+
+@app.get("/api/analysis/volume/all")
+def volume_all_timeframes(
+    count: int = 300,
+) -> dict:
+
+    symbol = get_gold_symbol()
+
+    count = max(
+        100,
+        min(count, 1000),
+    )
+
+    frames = connector.get_all_timeframes(
+        symbol=symbol,
+        count=count,
+    )
+
+    results = {}
+
+    for timeframe, candles in frames.items():
+
+        if candles.empty:
+            results[timeframe] = {
+                "status": "no_data",
+            }
+
+            continue
+
+        results[timeframe] = (
+            volume_engine.analyze(
+                candles
+            )
+        )
+
+    return {
+        "symbol": symbol,
+        "version": VERSION,
+        "timeframes": results,
+    }
+
+
+# ============================================================
+# STRUCTURE SINGLE TF
 # ============================================================
 
 @app.get("/api/analysis/structure/{timeframe}")
@@ -340,6 +462,7 @@ def structure_timeframe(
     timeframe: str,
     count: int = 300,
 ) -> dict:
+
     symbol = get_gold_symbol()
 
     timeframe = validate_timeframe(
@@ -351,20 +474,16 @@ def structure_timeframe(
         min(count, 1000),
     )
 
-    candles = connector.get_candles(
-        symbol=symbol,
-        timeframe=timeframe,
-        count=count,
+    candles = get_candles(
+        symbol,
+        timeframe,
+        count,
     )
 
-    if candles.empty:
-        raise HTTPException(
-            status_code=503,
-            detail="No candle data available",
+    result = (
+        structure_engine.analyze(
+            candles
         )
-
-    result = structure_engine.analyze(
-        candles
     )
 
     return {
@@ -374,12 +493,17 @@ def structure_timeframe(
         "analysis": result,
     }
 
+
+# ============================================================
+# LIQUIDITY SINGLE TF
+# ============================================================
 
 @app.get("/api/analysis/liquidity/{timeframe}")
 def liquidity_timeframe(
     timeframe: str,
     count: int = 300,
 ) -> dict:
+
     symbol = get_gold_symbol()
 
     timeframe = validate_timeframe(
@@ -391,20 +515,16 @@ def liquidity_timeframe(
         min(count, 1000),
     )
 
-    candles = connector.get_candles(
-        symbol=symbol,
-        timeframe=timeframe,
-        count=count,
+    candles = get_candles(
+        symbol,
+        timeframe,
+        count,
     )
 
-    if candles.empty:
-        raise HTTPException(
-            status_code=503,
-            detail="No candle data available",
+    result = (
+        liquidity_engine.analyze(
+            candles
         )
-
-    result = liquidity_engine.analyze(
-        candles
     )
 
     return {
@@ -415,11 +535,16 @@ def liquidity_timeframe(
     }
 
 
+# ============================================================
+# INSTITUTIONAL SINGLE TF
+# ============================================================
+
 @app.get("/api/analysis/institutional/{timeframe}")
 def institutional_timeframe(
     timeframe: str,
     count: int = 400,
 ) -> dict:
+
     symbol = get_gold_symbol()
 
     timeframe = validate_timeframe(
@@ -431,20 +556,16 @@ def institutional_timeframe(
         min(count, 1200),
     )
 
-    candles = connector.get_candles(
-        symbol=symbol,
-        timeframe=timeframe,
-        count=count,
+    candles = get_candles(
+        symbol,
+        timeframe,
+        count,
     )
 
-    if candles.empty:
-        raise HTTPException(
-            status_code=503,
-            detail="No candle data available",
+    result = (
+        institutional_engine.analyze(
+            candles
         )
-
-    result = institutional_engine.analyze(
-        candles
     )
 
     return {
@@ -456,7 +577,48 @@ def institutional_timeframe(
 
 
 # ============================================================
-# RAW CANDLE ROUTE
+# VOLUME + MOMENTUM SINGLE TF
+# ============================================================
+
+@app.get("/api/analysis/volume/{timeframe}")
+def volume_timeframe(
+    timeframe: str,
+    count: int = 300,
+) -> dict:
+
+    symbol = get_gold_symbol()
+
+    timeframe = validate_timeframe(
+        timeframe
+    )
+
+    count = max(
+        100,
+        min(count, 1000),
+    )
+
+    candles = get_candles(
+        symbol,
+        timeframe,
+        count,
+    )
+
+    result = (
+        volume_engine.analyze(
+            candles
+        )
+    )
+
+    return {
+        "symbol": symbol,
+        "timeframe": timeframe,
+        "version": VERSION,
+        "analysis": result,
+    }
+
+
+# ============================================================
+# RAW CANDLES
 # ============================================================
 
 @app.get("/api/gold/{timeframe}")
@@ -464,6 +626,7 @@ def gold_timeframe(
     timeframe: str,
     count: int = 200,
 ) -> dict:
+
     symbol = get_gold_symbol()
 
     timeframe = validate_timeframe(
@@ -475,34 +638,46 @@ def gold_timeframe(
         min(count, 1000),
     )
 
-    candles = connector.get_candles(
-        symbol=symbol,
-        timeframe=timeframe,
-        count=count,
+    candles = get_candles(
+        symbol,
+        timeframe,
+        count,
     )
-
-    if candles.empty:
-        raise HTTPException(
-            status_code=503,
-            detail="No candle data available",
-        )
 
     rows = []
 
     for row in candles.itertuples():
+
         rows.append(
             {
-                "time": row.time.isoformat(),
-                "open": float(row.open),
-                "high": float(row.high),
-                "low": float(row.low),
-                "close": float(row.close),
+                "time": (
+                    row.time.isoformat()
+                ),
+
+                "open": float(
+                    row.open
+                ),
+
+                "high": float(
+                    row.high
+                ),
+
+                "low": float(
+                    row.low
+                ),
+
+                "close": float(
+                    row.close
+                ),
+
                 "tick_volume": int(
                     row.tick_volume
                 ),
+
                 "spread": int(
                     row.spread
                 ),
+
                 "real_volume": int(
                     row.real_volume
                 ),
